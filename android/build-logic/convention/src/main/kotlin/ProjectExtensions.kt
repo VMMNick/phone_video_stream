@@ -1,4 +1,5 @@
-import com.android.build.api.dsl.CommonExtension
+import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.dsl.LibraryExtension
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.artifacts.MinimalExternalModuleDependency
@@ -24,18 +25,26 @@ internal fun VersionCatalog.intVersion(alias: String): Int =
 
 internal val JAVA_VERSION = JavaVersion.VERSION_17
 
-/** Shared Android + Kotlin settings for application and library modules. */
-internal fun Project.configureKotlinAndroid(commonExtension: CommonExtension<*, *, *, *, *, *>) {
-    commonExtension.apply {
-        compileSdk = libs.intVersion("compileSdk")
-        defaultConfig {
-            minSdk = libs.intVersion("minSdk")
-        }
-        compileOptions {
-            sourceCompatibility = JAVA_VERSION
-            targetCompatibility = JAVA_VERSION
-        }
-    }
+/** Shared Android + Kotlin settings. AGP 9 ships Kotlin support built in, so no Kotlin plugin is applied. */
+internal fun Project.configureKotlinAndroid(android: ApplicationExtension) {
+    android.compileSdk = libs.intVersion("compileSdk")
+    android.compileSdkMinor = libs.intVersion("compileSdkMinor")
+    android.defaultConfig.minSdk = libs.intVersion("minSdk")
+    android.compileOptions.sourceCompatibility = JAVA_VERSION
+    android.compileOptions.targetCompatibility = JAVA_VERSION
+    configureKotlinCompiler()
+}
+
+internal fun Project.configureKotlinAndroid(android: LibraryExtension) {
+    android.compileSdk = libs.intVersion("compileSdk")
+    android.compileSdkMinor = libs.intVersion("compileSdkMinor")
+    android.defaultConfig.minSdk = libs.intVersion("minSdk")
+    android.compileOptions.sourceCompatibility = JAVA_VERSION
+    android.compileOptions.targetCompatibility = JAVA_VERSION
+    configureKotlinCompiler()
+}
+
+private fun Project.configureKotlinCompiler() {
     extensions.configure<KotlinAndroidProjectExtension> {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
@@ -44,7 +53,6 @@ internal fun Project.configureKotlinAndroid(commonExtension: CommonExtension<*, 
     addUnitTestDependencies()
 }
 
-/** Targets Java 17 bytecode with whatever JDK runs Gradle (no toolchain download needed). */
 internal fun Project.configureKotlinJvm() {
     extensions.configure<JavaPluginExtension> {
         sourceCompatibility = JAVA_VERSION

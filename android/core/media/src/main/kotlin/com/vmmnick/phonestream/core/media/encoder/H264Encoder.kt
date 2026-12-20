@@ -41,9 +41,9 @@ internal class H264Encoder(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
         }
         val c = MediaCodec.createEncoderByType(MIME)
-        if (c.codecInfo.getCapabilitiesForType(MIME).encoderCapabilities
-                .isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
-        ) {
+        val cbrSupported = c.codecInfo.getCapabilitiesForType(MIME).encoderCapabilities
+            ?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true
+        if (cbrSupported) {
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
         }
         try {
