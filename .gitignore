@@ -1,0 +1,5 @@
+.idea/
+*.apk
+*.bundle
+.DS_Store
+Thumbs.db

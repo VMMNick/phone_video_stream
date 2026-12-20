@@ -25,7 +25,7 @@
 
 ## Версії (грудень 2026)
 
-AGP 9.5.3 (вбудована підтримка Kotlin), Gradle 9.9.4, Kotlin 2.4.21, KSP 2.3.16, Hilt 2.61,
+AGP 9.3.0 (вбудована підтримка Kotlin; найновіша, яку підтримує Android Studio Quail 3 2026.1.3), Gradle 9.9.4, Kotlin 2.4.21, KSP 2.3.16, Hilt 2.61,
 Compose BOM 2026.12.00, compileSdk 37.2, targetSdk 36, minSdk 26 (Android 8+).
 
 - Kotlin 2.4, а не 2.5: Hilt 2.61 поки читає метадані Kotlin лише до 2.4. Оновимо, щойно вийде сумісний Hilt.
