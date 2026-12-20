@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_title">Phone → OBS</string>
+    <string name="action_start">Start streaming</string>
+    <string name="action_stop">Stop</string>
+    <string name="permission_grant">Allow camera access</string>
+    <string name="status_idle">Not streaming</string>
+    <string name="status_starting">Starting…</string>
+    <string name="status_live">LIVE · OBS connected: %d</string>
+    <string name="status_failed">Error</string>
+    <string name="error_camera">Camera is unavailable. Close other apps that use it and try again.</string>
+    <string name="error_encoder">The video encoder could not start. Try a lower resolution or 30 fps.</string>
+    <string name="error_port">Port is busy. Restart the app.</string>
+    <string name="error_unknown">Something went wrong. Try again.</string>
+    <string name="connection_title">Address for OBS (tap to copy)</string>
+    <string name="connection_usb">USB cable (run usb-android.bat on the PC first)</string>
+    <string name="connection_wifi">Wi-Fi (PC on the same network)</string>
+    <string name="connection_other">Other network</string>
+    <string name="connection_obs_hint">OBS: Sources → + → Media Source → untick “Local File” → paste the address into “Input”, set “Input Format” to mpegts.</string>
+    <string name="settings_quality">Quality</string>
+    <string name="settings_fps">%d fps</string>
+    <string name="settings_camera_back">Camera: back (tap to switch)</string>
+    <string name="settings_camera_front">Camera: front (tap to switch)</string>
+</resources>

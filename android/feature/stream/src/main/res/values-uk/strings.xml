@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_title">Телефон → OBS</string>
+    <string name="action_start">Почати трансляцію</string>
+    <string name="action_stop">Зупинити</string>
+    <string name="permission_grant">Дозволити доступ до камери</string>
+    <string name="status_idle">Не транслюється</string>
+    <string name="status_starting">Запуск…</string>
+    <string name="status_live">НАЖИВО · OBS підключено: %d</string>
+    <string name="status_failed">Помилка</string>
+    <string name="error_camera">Камера недоступна. Закрийте інші застосунки, що її використовують, і спробуйте ще раз.</string>
+    <string name="error_encoder">Не вдалося запустити кодер відео. Спробуйте меншу роздільність або 30 fps.</string>
+    <string name="error_port">Порт зайнятий. Перезапустіть застосунок.</string>
+    <string name="error_unknown">Щось пішло не так. Спробуйте ще раз.</string>
+    <string name="connection_title">Адреса для OBS (торкніться, щоб скопіювати)</string>
+    <string name="connection_usb">USB-кабель (спершу запустіть usb-android.bat на ПК)</string>
+    <string name="connection_wifi">Wi-Fi (ПК у тій самій мережі)</string>
+    <string name="connection_other">Інша мережа</string>
+    <string name="connection_obs_hint">OBS: Джерела → + → Медіаджерело → зніміть «Локальний файл» → вставте адресу в поле «Вхід», «Формат входу»: mpegts.</string>
+    <string name="settings_quality">Якість</string>
+    <string name="settings_fps">%d fps</string>
+    <string name="settings_camera_back">Камера: основна (торкніться, щоб змінити)</string>
+    <string name="settings_camera_front">Камера: фронтальна (торкніться, щоб змінити)</string>
+</resources>

@@ -1,0 +1,62 @@
+package com.vmmnick.phonestream.core.domain
+
+import com.vmmnick.phonestream.core.domain.model.CameraFacing
+import com.vmmnick.phonestream.core.domain.model.Resolution
+import com.vmmnick.phonestream.core.domain.model.StreamSettings
+import com.vmmnick.phonestream.core.domain.model.StreamStatus
+import com.vmmnick.phonestream.core.domain.repository.SettingsRepository
+import com.vmmnick.phonestream.core.domain.repository.StreamRepository
+import com.vmmnick.phonestream.core.domain.usecase.SettingsChange
+import com.vmmnick.phonestream.core.domain.usecase.SyncPipelineWithSettingsUseCase
+import com.vmmnick.phonestream.core.domain.usecase.UpdateSettingsUseCase
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class UpdateSettingsUseCaseTest {
+    private val settingsRepo = object : SettingsRepository {
+        override val settings = MutableStateFlow(StreamSettings())
+        override suspend fun update(transform: (StreamSettings) -> StreamSettings) {
+            settings.value = transform(settings.value)
+        }
+    }
+    private val streamRepo = object : StreamRepository {
+        val applied = mutableListOf<StreamSettings>()
+        override val status: StateFlow<StreamStatus> = MutableStateFlow(StreamStatus.Idle)
+        override fun start(settings: StreamSettings) = Unit
+        override fun stop() = Unit
+        override fun applySettings(settings: StreamSettings) {
+            applied += settings
+        }
+    }
+    private val useCase = UpdateSettingsUseCase(settingsRepo)
+
+    @Test
+    fun `toggle camera switches facing back and forth`() = runTest {
+        useCase(SettingsChange.ToggleCamera)
+        assertEquals(CameraFacing.FRONT, settingsRepo.settings.value.cameraFacing)
+        useCase(SettingsChange.ToggleCamera)
+        assertEquals(CameraFacing.BACK, settingsRepo.settings.value.cameraFacing)
+    }
+
+    @Test
+    fun `sync use case pushes every saved settings change to the pipeline`() = runTest {
+        val job = backgroundScope.launch { SyncPipelineWithSettingsUseCase(settingsRepo, streamRepo)() }
+        runCurrent()
+        useCase(SettingsChange.ToggleCamera)
+        runCurrent()
+        assertEquals(listOf(CameraFacing.BACK, CameraFacing.FRONT), streamRepo.applied.map { it.cameraFacing })
+        job.cancel()
+    }
+
+    @Test
+    fun `resolution change is persisted`() = runTest {
+        useCase(SettingsChange.SetResolution(Resolution.FHD_1080))
+        assertEquals(Resolution.FHD_1080, settingsRepo.settings.value.resolution)
+        assertEquals(8_000_000, settingsRepo.settings.value.bitrateBps)
+    }
+}

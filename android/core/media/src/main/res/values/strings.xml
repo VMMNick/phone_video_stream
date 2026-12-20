@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_notification_channel">Streaming</string>
+    <string name="stream_notification_title">Streaming camera to OBS</string>
+    <string name="stream_notification_stop">Stop</string>
+    <plurals name="stream_notification_clients">
+        <item quantity="one">%d viewer connected</item>
+        <item quantity="other">%d viewers connected</item>
+    </plurals>
+</resources>

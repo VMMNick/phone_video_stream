@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_notification_channel">Трансляція</string>
+    <string name="stream_notification_title">Камера транслюється в OBS</string>
+    <string name="stream_notification_stop">Зупинити</string>
+    <plurals name="stream_notification_clients">
+        <item quantity="one">Підключено %d глядача</item>
+        <item quantity="few">Підключено %d глядачі</item>
+        <item quantity="many">Підключено %d глядачів</item>
+        <item quantity="other">Підключено %d глядача</item>
+    </plurals>
+</resources>
