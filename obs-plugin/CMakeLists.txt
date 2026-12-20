@@ -34,17 +34,15 @@ if(ENABLE_QT)
   )
 endif()
 
-# FFmpeg's H.264 decoder. On Windows the headers and import libraries come from the pre-built
-# obs-deps that the build downloads; at runtime the plugin uses the avcodec DLLs shipped with OBS.
+# Decoders. On Windows the ones built into Windows (Media Foundation), so the plugin doesn't depend on
+# the FFmpeg version a given OBS release ships and loads in OBS 31 and newer. Elsewhere FFmpeg.
 if(WIN32)
-  find_path(AVCODEC_INCLUDE_DIR libavcodec/avcodec.h REQUIRED)
-  find_library(AVCODEC_LIBRARY NAMES avcodec REQUIRED)
-  find_library(AVUTIL_LIBRARY NAMES avutil REQUIRED)
-  target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE "${AVCODEC_INCLUDE_DIR}")
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE "${AVCODEC_LIBRARY}" "${AVUTIL_LIBRARY}" ws2_32)
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/decoder-mf.c)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE mfplat mfuuid ole32 ws2_32)
 else()
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavutil)
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/decoder-ffmpeg.c)
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE PkgConfig::FFMPEG)
 endif()
 

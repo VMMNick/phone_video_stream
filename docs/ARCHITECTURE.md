@@ -83,10 +83,14 @@ AudioRecord ──PCM──▶ MediaCodec (AAC-LC) ──ADTS + PTS──┘
 | `discovery.c` | Слухає UDP 9001, тримає список телефонів, що оголошувались за останні 6 с. |
 | `adb.c` | Шукає `adb` (поруч із плагіном, SDK Android Studio, ANDROID_HOME, PATH) і робить `adb forward`. |
 | `net.c` | TCP/UDP через Winsock або BSD sockets. |
+| `decoder-mf.c` | Windows: декодери, вбудовані у Windows (Media Foundation, H.264 і AAC). |
+| `decoder-ffmpeg.c` | Linux і macOS: ті самі декодери через FFmpeg `avcodec`. |
 
-Декодування: FFmpeg `avcodec` (H.264, `LOW_DELAY`, slice threads), кадри йдуть в OBS як I420/NV12 з міткою часу «зараз».
-Звук: FFmpeg AAC → `obs_source_output_audio`. Мітка часу звуку = PTS телефону + зсув годинників, який плагін вимірює на кожному показаному кадрі (згладжено), тож звук іде синхронно з картинкою.
-На Windows заголовки й import-бібліотеки беруться з obs-deps, а DLL — ті, що вже є в OBS.
+Декодування (інтерфейс `decoder.h`): на Windows це Microsoft H.264 і AAC декодери з Media Foundation
+(режим низької затримки, вихід NV12), тому плагін не залежить від версії FFmpeg усередині OBS і працює з OBS 31 і новішими.
+На інших системах той самий інтерфейс реалізовано через FFmpeg. Кадри йдуть в OBS з міткою часу «зараз».
+Звук → `obs_source_output_audio`. Мітка часу звуку = PTS телефону + зсув годинників, який плагін вимірює на кожному показаному кадрі (згладжено), тож звук іде синхронно з картинкою.
+Перевірка декодерів без OBS: `tools/decode-test` декодує записаний `.ts` і друкує, що вийшло.
 
 ### Пошук телефонів у Wi-Fi
 Поки йде трансляція, телефон щосекунди шле широкомовний UDP-пакет на порт 9001:

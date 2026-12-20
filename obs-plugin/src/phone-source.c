@@ -8,12 +8,8 @@
 #include <util/platform.h>
 #include <util/threading.h>
 
-#include <libavcodec/avcodec.h>
-#include <libavutil/frame.h>
-#include <libavutil/pixfmt.h>
-#include <libavutil/samplefmt.h>
-
 #include "adb.h"
+#include "decoder.h"
 #include "discovery.h"
 #include "net.h"
 #include "ts-demux.h"
@@ -44,14 +40,10 @@ struct phone_source {
 	bool thread_active;
 	volatile bool stop;
 
-	AVCodecContext *codec;
-	AVCodecContext *audio_codec;
-	AVPacket *packet;
-	AVFrame *frame;
-	AVFrame *audio_frame;
+	/* Created, used and destroyed on the receive thread (Media Foundation wants that). */
+	struct ps_video_decoder *video;
+	struct ps_audio_decoder *audio;
 	struct ts_demux demux;
-	bool warned_format;
-	bool warned_audio_format;
 	bool showing_frame;
 
 	/* Phone clock -> OBS clock, learned from when video frames are shown. */
@@ -60,45 +52,6 @@ struct phone_source {
 };
 
 /* ------------------------------------------------------------------ decoding */
-
-static bool open_decoder(struct phone_source *ps)
-{
-	const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
-	if (!codec)
-		return false;
-	ps->codec = avcodec_alloc_context3(codec);
-	if (!ps->codec)
-		return false;
-	ps->codec->flags |= AV_CODEC_FLAG_LOW_DELAY;
-	ps->codec->flags2 |= AV_CODEC_FLAG2_FAST;
-	ps->codec->thread_type = FF_THREAD_SLICE; /* frame threading would add a frame of delay per thread */
-	ps->codec->thread_count = 0;
-	if (avcodec_open2(ps->codec, codec, NULL) < 0)
-		return false;
-	ps->packet = av_packet_alloc();
-	ps->frame = av_frame_alloc();
-	ps->audio_frame = av_frame_alloc();
-
-	/* Sound is optional: without an AAC decoder the picture still works. */
-	const AVCodec *aac = avcodec_find_decoder(AV_CODEC_ID_AAC);
-	if (aac) {
-		ps->audio_codec = avcodec_alloc_context3(aac);
-		if (ps->audio_codec && avcodec_open2(ps->audio_codec, aac, NULL) < 0)
-			avcodec_free_context(&ps->audio_codec);
-	}
-	if (!ps->audio_codec)
-		blog(LOG_WARNING, "[phonestream] AAC decoder unavailable, sound disabled");
-	return ps->packet && ps->frame && ps->audio_frame;
-}
-
-static void close_decoder(struct phone_source *ps)
-{
-	av_frame_free(&ps->audio_frame);
-	av_frame_free(&ps->frame);
-	av_packet_free(&ps->packet);
-	avcodec_free_context(&ps->audio_codec);
-	avcodec_free_context(&ps->codec);
-}
 
 static int64_t pts_to_ns(int64_t pts_90k)
 {
@@ -120,45 +73,33 @@ static void update_clock(struct phone_source *ps, int64_t pts_90k, uint64_t now)
 	}
 }
 
-static enum video_format obs_format(enum AVPixelFormat f)
-{
-	switch (f) {
-	case AV_PIX_FMT_YUV420P:
-	case AV_PIX_FMT_YUVJ420P:
-		return VIDEO_FORMAT_I420;
-	case AV_PIX_FMT_NV12:
-		return VIDEO_FORMAT_NV12;
-	default:
-		return VIDEO_FORMAT_NONE;
-	}
-}
+struct picture_ctx {
+	struct phone_source *ps;
+	int64_t pts_90k;
+};
 
-static void output_frame(struct phone_source *ps, const AVFrame *f, uint64_t now)
+static void on_picture(void *opaque, const struct ps_picture *p)
 {
-	enum video_format format = obs_format(f->format);
-	if (format == VIDEO_FORMAT_NONE) {
-		if (!ps->warned_format)
-			blog(LOG_WARNING, "[phonestream] unsupported pixel format %d", f->format);
-		ps->warned_format = true;
-		return;
-	}
+	struct picture_ctx *ctx = opaque;
+	struct phone_source *ps = ctx->ps;
+	uint64_t now = os_gettime_ns();
+	update_clock(ps, ctx->pts_90k, now);
 
+	enum video_format format = p->format == PS_PIXEL_NV12 ? VIDEO_FORMAT_NV12 : VIDEO_FORMAT_I420;
 	struct obs_source_frame out = {0};
-	out.width = (uint32_t)f->width;
-	out.height = (uint32_t)f->height;
+	out.width = p->width;
+	out.height = p->height;
 	out.format = format;
 	for (int i = 0; i < 3; i++) {
-		out.data[i] = f->data[i];
-		out.linesize[i] = (uint32_t)f->linesize[i];
+		out.data[i] = (uint8_t *)p->data[i];
+		out.linesize[i] = p->linesize[i];
 	}
 	/* Present immediately: the source is unbuffered, so the phone's clock doesn't matter here. */
 	out.timestamp = now;
 
-	enum video_colorspace cs = f->colorspace == AVCOL_SPC_BT709 ? VIDEO_CS_709 : VIDEO_CS_601;
-	enum video_range_type range =
-		(f->color_range == AVCOL_RANGE_JPEG || f->format == AV_PIX_FMT_YUVJ420P) ? VIDEO_RANGE_FULL
-											   : VIDEO_RANGE_PARTIAL;
-	out.full_range = range == VIDEO_RANGE_FULL;
+	enum video_colorspace cs = p->bt709 ? VIDEO_CS_709 : VIDEO_CS_601;
+	enum video_range_type range = p->full_range ? VIDEO_RANGE_FULL : VIDEO_RANGE_PARTIAL;
+	out.full_range = p->full_range;
 	video_format_get_parameters_for_format(cs, range, format, out.color_matrix, out.color_range_min,
 					       out.color_range_max);
 
@@ -169,59 +110,32 @@ static void output_frame(struct phone_source *ps, const AVFrame *f, uint64_t now
 static void on_access_unit(void *opaque, const uint8_t *data, size_t size, int64_t pts_90k)
 {
 	struct phone_source *ps = opaque;
-	if (av_new_packet(ps->packet, (int)size) < 0)
-		return;
-	memcpy(ps->packet->data, data, size);
-	int r = avcodec_send_packet(ps->codec, ps->packet);
-	av_packet_unref(ps->packet);
-	if (r < 0)
-		return; /* e.g. P-frame before the first key frame: skip */
-	while (avcodec_receive_frame(ps->codec, ps->frame) == 0) {
-		uint64_t now = os_gettime_ns();
-		update_clock(ps, pts_90k, now);
-		output_frame(ps, ps->frame, now);
-		av_frame_unref(ps->frame);
-	}
+	struct picture_ctx ctx = {ps, pts_90k};
+	ps_video_decoder_decode(ps->video, data, size, on_picture, &ctx);
 }
 
-static bool obs_audio_format(enum AVSampleFormat f, enum audio_format *out)
+static void on_samples(void *opaque, const struct ps_samples *s, int64_t pts_90k)
 {
-	switch (f) {
-	case AV_SAMPLE_FMT_FLTP:
-		*out = AUDIO_FORMAT_FLOAT_PLANAR;
-		return true;
-	case AV_SAMPLE_FMT_FLT:
-		*out = AUDIO_FORMAT_FLOAT;
-		return true;
-	case AV_SAMPLE_FMT_S16P:
-		*out = AUDIO_FORMAT_16BIT_PLANAR;
-		return true;
-	case AV_SAMPLE_FMT_S16:
-		*out = AUDIO_FORMAT_16BIT;
-		return true;
-	default:
-		return false;
-	}
-}
-
-static void output_audio(struct phone_source *ps, const AVFrame *f, int64_t pts_90k)
-{
-	enum audio_format format;
-	int channels = f->ch_layout.nb_channels;
-	if (!obs_audio_format(f->format, &format) || channels < 1 || channels > 2) {
-		if (!ps->warned_audio_format)
-			blog(LOG_WARNING, "[phonestream] unsupported audio: format %d, %d channels", f->format, channels);
-		ps->warned_audio_format = true;
-		return;
-	}
-
+	struct phone_source *ps = opaque;
 	struct obs_source_audio out = {0};
-	for (int i = 0; i < MAX_AV_PLANES && f->data[i]; i++)
-		out.data[i] = f->data[i];
-	out.frames = (uint32_t)f->nb_samples;
-	out.speakers = channels == 1 ? SPEAKERS_MONO : SPEAKERS_STEREO;
-	out.format = format;
-	out.samples_per_sec = (uint32_t)f->sample_rate;
+	out.data[0] = s->data[0];
+	out.data[1] = s->data[1];
+	out.frames = s->frames;
+	out.speakers = s->channels == 1 ? SPEAKERS_MONO : SPEAKERS_STEREO;
+	switch (s->format) {
+	case PS_SAMPLES_FLOAT_PLANAR:
+		out.format = AUDIO_FORMAT_FLOAT_PLANAR;
+		break;
+	case PS_SAMPLES_FLOAT:
+		out.format = AUDIO_FORMAT_FLOAT;
+		break;
+	case PS_SAMPLES_S16_PLANAR:
+		out.format = AUDIO_FORMAT_16BIT_PLANAR;
+		break;
+	default:
+		out.format = AUDIO_FORMAT_16BIT;
+	}
+	out.samples_per_sec = s->sample_rate;
 	/* Same clock mapping as the picture, so lips and sound line up. */
 	out.timestamp = (uint64_t)(pts_to_ns(pts_90k) + ps->clock_offset_ns);
 	obs_source_output_audio(ps->source, &out);
@@ -230,22 +144,9 @@ static void output_audio(struct phone_source *ps, const AVFrame *f, int64_t pts_
 static void on_audio_frame(void *opaque, const uint8_t *data, size_t size, int64_t pts_90k)
 {
 	struct phone_source *ps = opaque;
-	if (!ps->audio_codec || !ps->clock_valid || pts_90k < 0)
+	if (!ps->audio || !ps->clock_valid || pts_90k < 0)
 		return; /* sound waits for the first picture, which sets the clock */
-	if (av_new_packet(ps->packet, (int)size) < 0)
-		return;
-	memcpy(ps->packet->data, data, size);
-	int r = avcodec_send_packet(ps->audio_codec, ps->packet);
-	av_packet_unref(ps->packet);
-	if (r < 0)
-		return;
-	int64_t pts = pts_90k;
-	while (avcodec_receive_frame(ps->audio_codec, ps->audio_frame) == 0) {
-		output_audio(ps, ps->audio_frame, pts);
-		if (ps->audio_frame->sample_rate > 0)
-			pts += (int64_t)ps->audio_frame->nb_samples * 90000 / ps->audio_frame->sample_rate;
-		av_frame_unref(ps->audio_frame);
-	}
+	ps_audio_decoder_decode(ps->audio, data, size, pts_90k, on_samples, ps);
 }
 
 /* ------------------------------------------------------------------ connection loop */
@@ -308,7 +209,22 @@ static void *receive_thread(void *data)
 	ps_socket s;
 	uint64_t last_data;
 
-	while (!ps->stop) {
+	ps->video = ps_video_decoder_create();
+	ps->audio = ps_audio_decoder_create();
+	if (!ps->video)
+		blog(LOG_ERROR, "[phonestream] H.264 decoder unavailable (%s)%s", ps_decoders_name(),
+#ifdef _WIN32
+		     ": on Windows N editions install the Media Feature Pack"
+#else
+		     ""
+#endif
+		);
+	else
+		blog(LOG_INFO, "[phonestream] decoding with %s", ps_decoders_name());
+	if (ps->video && !ps->audio)
+		blog(LOG_WARNING, "[phonestream] AAC decoder unavailable, sound disabled");
+
+	while (!ps->stop && ps->video) {
 		os_atomic_set_long(&ps->config_changed, 0);
 
 		if (!resolve_target(ps, &t)) {
@@ -331,9 +247,9 @@ static void *receive_thread(void *data)
 		blog(LOG_INFO, "[phonestream] connected to %s:%u%s", t.host, t.port, t.usb ? " (USB)" : "");
 		last_log[0] = 0;
 		ts_demux_reset(&ps->demux);
-		avcodec_flush_buffers(ps->codec);
-		if (ps->audio_codec)
-			avcodec_flush_buffers(ps->audio_codec);
+		ps_video_decoder_flush(ps->video);
+		if (ps->audio)
+			ps_audio_decoder_flush(ps->audio);
 		ps->clock_valid = false;
 		last_data = os_gettime_ns();
 
@@ -363,6 +279,10 @@ static void *receive_thread(void *data)
 		sleep_unless_stopped(ps, 1000);
 	}
 
+	ps_audio_decoder_destroy(ps->audio);
+	ps_video_decoder_destroy(ps->video);
+	ps->audio = NULL;
+	ps->video = NULL;
 	bfree(buf);
 	return NULL;
 }
@@ -397,15 +317,6 @@ static void *phone_create(obs_data_t *settings, obs_source_t *source)
 	pthread_mutex_init(&ps->cfg_mutex, NULL);
 	ts_demux_init(&ps->demux, on_access_unit, on_audio_frame, ps);
 
-	if (!open_decoder(ps)) {
-		blog(LOG_ERROR, "[phonestream] H.264 decoder unavailable");
-		close_decoder(ps);
-		ts_demux_free(&ps->demux);
-		pthread_mutex_destroy(&ps->cfg_mutex);
-		bfree(ps);
-		return NULL;
-	}
-
 	obs_source_set_async_unbuffered(source, true);
 	phone_update(ps, settings);
 	ps->thread_active = pthread_create(&ps->thread, NULL, receive_thread, ps) == 0;
@@ -418,7 +329,6 @@ static void phone_destroy(void *data)
 	ps->stop = true;
 	if (ps->thread_active)
 		pthread_join(ps->thread, NULL);
-	close_decoder(ps);
 	ts_demux_free(&ps->demux);
 	bfree(ps->device);
 	bfree(ps->manual_host);

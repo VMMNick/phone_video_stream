@@ -34,6 +34,7 @@ internal class DataStoreSettingsRepository @Inject constructor(
             prefs[Keys.CAMERA] = next.cameraFacing.name
             prefs[Keys.PORT] = next.port
             prefs[Keys.AUDIO] = next.audioEnabled
+            prefs[Keys.BITRATE] = next.bitrateLevel.name
         }
     }
 
@@ -45,6 +46,7 @@ internal class DataStoreSettingsRepository @Inject constructor(
             cameraFacing = enumOr(this[Keys.CAMERA], defaults.cameraFacing),
             port = this[Keys.PORT] ?: defaults.port,
             audioEnabled = this[Keys.AUDIO] ?: defaults.audioEnabled,
+            bitrateLevel = enumOr(this[Keys.BITRATE], defaults.bitrateLevel),
         )
     }
 
@@ -57,5 +59,6 @@ internal class DataStoreSettingsRepository @Inject constructor(
         val CAMERA = stringPreferencesKey("camera")
         val PORT = intPreferencesKey("port")
         val AUDIO = booleanPreferencesKey("audio")
+        val BITRATE = stringPreferencesKey("bitrate_level")
     }
 }

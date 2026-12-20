@@ -1,5 +1,6 @@
 package com.vmmnick.phonestream.core.domain.usecase
 
+import com.vmmnick.phonestream.core.domain.model.BitrateLevel
 import com.vmmnick.phonestream.core.domain.model.CameraFacing
 import com.vmmnick.phonestream.core.domain.model.NetworkEndpoint
 import com.vmmnick.phonestream.core.domain.model.FrameRate
@@ -49,6 +50,7 @@ class StopStreamUseCase @Inject constructor(
 sealed interface SettingsChange {
     data class SetResolution(val value: Resolution) : SettingsChange
     data class SetFrameRate(val value: FrameRate) : SettingsChange
+    data class SetBitrateLevel(val value: BitrateLevel) : SettingsChange
     data object ToggleCamera : SettingsChange
     data object ToggleAudio : SettingsChange
 }
@@ -87,6 +89,7 @@ class ObserveEndpointsUseCase @Inject constructor(
 internal fun StreamSettings.apply(change: SettingsChange): StreamSettings = when (change) {
     is SettingsChange.SetResolution -> copy(resolution = change.value)
     is SettingsChange.SetFrameRate -> copy(frameRate = change.value)
+    is SettingsChange.SetBitrateLevel -> copy(bitrateLevel = change.value)
     SettingsChange.ToggleCamera -> copy(
         cameraFacing = if (cameraFacing == CameraFacing.BACK) CameraFacing.FRONT else CameraFacing.BACK,
     )

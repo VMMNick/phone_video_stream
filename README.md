@@ -10,7 +10,7 @@ Android-застосунок, що передає відео й звук з те
 | Що | Посилання |
 |---|---|
 | Застосунок для телефону (Android 8.0+) | [PhoneStream.apk](https://github.com/VMMNick/phone_video_stream/releases/latest/download/PhoneStream.apk) |
-| Плагін для OBS (Windows, OBS 33) з `install.bat` і `uninstall.bat` | [PhoneStream-OBS-windows-x64.zip](https://github.com/VMMNick/phone_video_stream/releases/latest/download/PhoneStream-OBS-windows-x64.zip) |
+| Плагін для OBS (Windows, OBS 31 і новіші) з `install.bat` і `uninstall.bat` | [PhoneStream-OBS-windows-x64.zip](https://github.com/VMMNick/phone_video_stream/releases/latest/download/PhoneStream-OBS-windows-x64.zip) |
 | Усі версії й опис змін | [Релізи](https://github.com/VMMNick/phone_video_stream/releases) |
 
 Встановлення: APK на телефон, а на ПК розпакуйте zip, закрийте OBS і запустіть `install.bat`. Далі в OBS виберіть «Джерела» → «+» → «Камера телефону (PhoneStream)». Видалення: `uninstall.bat` з того ж архіву.

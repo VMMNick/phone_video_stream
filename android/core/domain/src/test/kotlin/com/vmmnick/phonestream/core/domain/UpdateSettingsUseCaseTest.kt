@@ -1,6 +1,8 @@
 package com.vmmnick.phonestream.core.domain
 
+import com.vmmnick.phonestream.core.domain.model.BitrateLevel
 import com.vmmnick.phonestream.core.domain.model.CameraFacing
+import com.vmmnick.phonestream.core.domain.model.FrameRate
 import com.vmmnick.phonestream.core.domain.model.Resolution
 import com.vmmnick.phonestream.core.domain.model.StreamSettings
 import com.vmmnick.phonestream.core.domain.model.StreamStatus
@@ -62,6 +64,18 @@ class UpdateSettingsUseCaseTest {
         runCurrent()
         assertEquals(listOf(CameraFacing.BACK, CameraFacing.FRONT), streamRepo.applied.map { it.cameraFacing })
         job.cancel()
+    }
+
+    @Test
+    fun `bitrate level scales the bitrate and is persisted`() = runTest {
+        assertEquals(BitrateLevel.STANDARD, settingsRepo.settings.value.bitrateLevel)
+        assertEquals(4_000_000, settingsRepo.settings.value.bitrateBps)
+        useCase(SettingsChange.SetBitrateLevel(BitrateLevel.ECONOMY))
+        assertEquals(BitrateLevel.ECONOMY, settingsRepo.settings.value.bitrateLevel)
+        assertEquals(2_400_000, settingsRepo.settings.value.bitrateBps)
+        useCase(SettingsChange.SetBitrateLevel(BitrateLevel.HIGH))
+        useCase(SettingsChange.SetFrameRate(FrameRate.FPS_60))
+        assertEquals(9_600_000, settingsRepo.settings.value.bitrateBps)
     }
 
     @Test

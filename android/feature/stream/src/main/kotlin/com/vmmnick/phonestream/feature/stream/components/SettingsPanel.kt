@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.vmmnick.phonestream.core.domain.model.BitrateLevel
 import com.vmmnick.phonestream.core.domain.model.CameraFacing
 import com.vmmnick.phonestream.core.domain.model.FrameRate
 import com.vmmnick.phonestream.core.domain.model.Resolution
@@ -42,6 +43,19 @@ fun SettingsPanel(
                 )
             }
         }
+        Text(
+            stringResource(R.string.settings_bitrate, settings.bitrateBps / 1_000_000f),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BitrateLevel.entries.forEach { level ->
+                FilterChip(
+                    selected = settings.bitrateLevel == level,
+                    onClick = { onChange(SettingsChange.SetBitrateLevel(level)) },
+                    label = { Text(stringResource(level.labelRes)) },
+                )
+            }
+        }
         FilterChip(
             selected = settings.audioEnabled,
             onClick = { onChange(SettingsChange.ToggleAudio) },
@@ -57,3 +71,10 @@ fun SettingsPanel(
         }
     }
 }
+
+private val BitrateLevel.labelRes: Int
+    get() = when (this) {
+        BitrateLevel.ECONOMY -> R.string.settings_bitrate_economy
+        BitrateLevel.STANDARD -> R.string.settings_bitrate_standard
+        BitrateLevel.HIGH -> R.string.settings_bitrate_high
+    }

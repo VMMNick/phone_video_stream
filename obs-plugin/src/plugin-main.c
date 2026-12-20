@@ -20,6 +20,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 
 #include "adb.h"
+#include "decoder.h"
 #include "discovery.h"
 #include "net.h"
 
@@ -39,6 +40,8 @@ bool obs_module_load(void)
 		obs_log(LOG_ERROR, "network init failed");
 		return false;
 	}
+	if (!ps_decoders_startup())
+		obs_log(LOG_ERROR, "%s failed to start", ps_decoders_name());
 	ps_discovery_start();
 	obs_register_source(&phone_source_info);
 	obs_log(LOG_INFO, "plugin loaded successfully (version %s)", PLUGIN_VERSION);
@@ -50,5 +53,6 @@ void obs_module_unload(void)
 	ps_discovery_stop();
 	ps_adb_free();
 	ps_net_free();
+	ps_decoders_shutdown();
 	obs_log(LOG_INFO, "plugin unloaded");
 }
