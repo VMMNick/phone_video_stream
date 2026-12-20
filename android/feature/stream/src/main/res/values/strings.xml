@@ -19,6 +19,8 @@
     <string name="connection_obs_hint">OBS: Sources → + → Media Source → untick “Local File” → paste the address into “Input”, set “Input Format” to mpegts.</string>
     <string name="settings_quality">Quality</string>
     <string name="settings_fps">%d fps</string>
+    <string name="settings_audio_on">Sound from the microphone: on</string>
+    <string name="settings_audio_off">Sound from the microphone: off</string>
     <string name="settings_camera_back">Camera: back (tap to switch)</string>
     <string name="settings_camera_front">Camera: front (tap to switch)</string>
 </resources>

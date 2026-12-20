@@ -57,6 +57,8 @@ Camera2 ──Surface──▶ MediaCodec (H.264, Annex-B)
    │                       │ кадр + PTS + isKey
    └──Surface──▶ превʼю    ▼
                      TsMuxer ──188-байтові пакети──▶ TcpStreamServer ──▶ OBS (FFmpeg)
+                           ▲
+AudioRecord ──PCM──▶ MediaCodec (AAC-LC) ──ADTS + PTS──┘
 ```
 
 `StreamEngine` тримає весь стан на одному потоці камери. Кожна зміна (старт/стоп, зміна камери чи роздільності,
@@ -65,7 +67,8 @@ Camera2 ──Surface──▶ MediaCodec (H.264, Annex-B)
 
 ## Протокол
 - TCP-порт 9000 (налаштовується в `StreamSettings`).
-- Потік: MPEG-TS, одна програма, відео PID 0x100 (H.264, stream_type 0x1B), PMT PID 0x1000.
+- Потік: MPEG-TS, одна програма, відео PID 0x100 (H.264, stream_type 0x1B), звук PID 0x101 (AAC-LC у ADTS, stream_type 0x0F, 48 кГц моно), PMT PID 0x1000.
+- Синхронізація: мітки часу камери переводяться на годинник `System.nanoTime()` (з `SENSOR_INFO_TIMESTAMP_SOURCE`), звук бере мітки з `AudioRecord.getTimestamp()` на тому ж годиннику й переприв'язується кожні ~5 с.
 - PAT/PMT і SPS/PPS повторюються перед кожним ключовим кадром (раз на секунду).
 - При підключенні нового клієнта кодер одразу видає ключовий кадр.
 
@@ -76,12 +79,13 @@ Camera2 ──Surface──▶ MediaCodec (H.264, Annex-B)
 | Файл | Що робить |
 |---|---|
 | `phone-source.c` | Джерело `phonestream_source` (async video, без буфера): список пристроїв, потік прийому, перепідключення. |
-| `ts-demux.c` | Мінімальний демуксер MPEG-TS: збирає PES у кадр і віддає його одразу, щойно прийшов останній байт. |
+| `ts-demux.c` | Мінімальний демуксер MPEG-TS (відео й звук): збирає PES у кадр і віддає його одразу, щойно прийшов останній байт. |
 | `discovery.c` | Слухає UDP 9001, тримає список телефонів, що оголошувались за останні 6 с. |
 | `adb.c` | Шукає `adb` (поруч із плагіном, SDK Android Studio, ANDROID_HOME, PATH) і робить `adb forward`. |
 | `net.c` | TCP/UDP через Winsock або BSD sockets. |
 
 Декодування: FFmpeg `avcodec` (H.264, `LOW_DELAY`, slice threads), кадри йдуть в OBS як I420/NV12 з міткою часу «зараз».
+Звук: FFmpeg AAC → `obs_source_output_audio`. Мітка часу звуку = PTS телефону + зсув годинників, який плагін вимірює на кожному показаному кадрі (згладжено), тож звук іде синхронно з картинкою.
 На Windows заголовки й import-бібліотеки беруться з obs-deps, а DLL — ті, що вже є в OBS.
 
 ### Пошук телефонів у Wi-Fi
@@ -90,6 +94,6 @@ Camera2 ──Surface──▶ MediaCodec (H.264, Annex-B)
 Установник додає правило брандмауера Windows для цього порту.
 
 ## Наступні етапи
-1. Звук: AAC з мікрофона в тому ж MPEG-TS.
-2. Апаратне декодування в плагіні (D3D11VA), звук у плагіні.
-3. Установник .exe і збірка плагіна в GitHub Actions.
+1. Апаратне декодування в плагіні (D3D11VA).
+2. Установник .exe і збірка плагіна в GitHub Actions.
+3. Стерео й вибір мікрофона (зовнішній, Bluetooth).

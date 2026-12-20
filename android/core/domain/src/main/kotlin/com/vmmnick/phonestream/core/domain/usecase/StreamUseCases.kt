@@ -50,6 +50,7 @@ sealed interface SettingsChange {
     data class SetResolution(val value: Resolution) : SettingsChange
     data class SetFrameRate(val value: FrameRate) : SettingsChange
     data object ToggleCamera : SettingsChange
+    data object ToggleAudio : SettingsChange
 }
 
 /** Persists a settings change. The pipeline picks it up through [SyncPipelineWithSettingsUseCase]. */
@@ -89,4 +90,5 @@ internal fun StreamSettings.apply(change: SettingsChange): StreamSettings = when
     SettingsChange.ToggleCamera -> copy(
         cameraFacing = if (cameraFacing == CameraFacing.BACK) CameraFacing.FRONT else CameraFacing.BACK,
     )
+    SettingsChange.ToggleAudio -> copy(audioEnabled = !audioEnabled)
 }

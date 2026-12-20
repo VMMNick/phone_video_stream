@@ -29,39 +29,38 @@ internal class H264Encoder(
         private set
 
     fun start() {
-        val format = MediaFormat.createVideoFormat(MIME, width, height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // a key frame every second: OBS joins fast
-            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline) // no B-frames
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
-            setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-        }
         val c = MediaCodec.createEncoderByType(MIME)
         val cbrSupported = c.codecInfo.getCapabilitiesForType(MIME).encoderCapabilities
             ?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true
-        if (cbrSupported) {
-            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
-        }
         try {
-            c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            c.configure(videoFormat(full = true, cbr = cbrSupported), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         } catch (e: Exception) {
             // Some encoders reject optional keys; retry with the essentials only.
             Log.w(TAG, "configure failed, retrying with a basic format", e)
             c.reset()
-            format.removeKey(MediaFormat.KEY_PROFILE)
-            format.removeKey(MediaFormat.KEY_BITRATE_MODE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) format.removeKey(MediaFormat.KEY_LOW_LATENCY)
-            c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            c.configure(videoFormat(full = false, cbr = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
         inputSurface = c.createInputSurface()
         c.start()
         codec = c
         running = true
         drainThread = Thread({ drainLoop(c) }, "H264Encoder-drain").also { it.start() }
+    }
+
+    /** [full] adds the optional low-latency keys that a few encoders reject. */
+    private fun videoFormat(full: Boolean, cbr: Boolean) = MediaFormat.createVideoFormat(MIME, width, height).apply {
+        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+        setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+        setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // a key frame every second: OBS joins fast
+        setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+        setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+        if (full) {
+            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline) // no B-frames
+            if (cbr) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        }
     }
 
     fun requestKeyFrame() {

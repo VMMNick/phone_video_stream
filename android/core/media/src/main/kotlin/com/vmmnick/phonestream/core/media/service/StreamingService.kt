@@ -1,17 +1,20 @@
 package com.vmmnick.phonestream.core.media.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.vmmnick.phonestream.core.domain.model.StreamStatus
@@ -23,7 +26,7 @@ import javax.inject.Inject
 
 /**
  * Keeps the stream alive while the screen is off or another app is in front:
- * a foreground service of type "camera", plus Wi-Fi and CPU locks.
+ * a foreground service of type "camera" (and "microphone" when allowed), plus Wi-Fi and CPU locks.
  * The pipeline itself lives in [StreamEngine]; this service only holds the process up.
  */
 @AndroidEntryPoint
@@ -62,7 +65,13 @@ class StreamingService : LifecycleService() {
             engine.stop()
             return START_NOT_STICKY
         }
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Claiming the microphone type without the permission would crash, so add it only when granted.
+            val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+        } else {
+            0
+        }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(clients = 0), type)
         observeEngine()
         return START_NOT_STICKY

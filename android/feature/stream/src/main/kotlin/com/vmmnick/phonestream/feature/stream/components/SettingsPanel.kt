@@ -42,6 +42,11 @@ fun SettingsPanel(
                 )
             }
         }
+        FilterChip(
+            selected = settings.audioEnabled,
+            onClick = { onChange(SettingsChange.ToggleAudio) },
+            label = { Text(stringResource(if (settings.audioEnabled) R.string.settings_audio_on else R.string.settings_audio_off)) },
+        )
         OutlinedButton(onClick = { onChange(SettingsChange.ToggleCamera) }) {
             Text(
                 stringResource(

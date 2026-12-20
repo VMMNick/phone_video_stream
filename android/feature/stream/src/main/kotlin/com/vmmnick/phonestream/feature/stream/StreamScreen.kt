@@ -67,9 +67,23 @@ fun StreamScreen(
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         hasCamera = it[Manifest.permission.CAMERA] == true || hasCamera
     }
+    // Asked right before the first start, so streaming begins whatever the answer is (no sound if refused).
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        onAction(StreamAction.Start)
+    }
+    val startOrStop = {
+        val needMic = state.settings.audioEnabled &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        when {
+            state.isActive -> onAction(StreamAction.Stop)
+            needMic -> micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            else -> onAction(StreamAction.Start)
+        }
+    }
     val requestPermissions = {
         val perms = buildList {
             add(Manifest.permission.CAMERA)
+            add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
         }
         permissionLauncher.launch(perms.toTypedArray())
@@ -96,7 +110,7 @@ fun StreamScreen(
                 StartStopButton(
                     active = state.isActive,
                     enabled = hasCamera,
-                    onClick = { onAction(if (state.isActive) StreamAction.Stop else StreamAction.Start) },
+                    onClick = startOrStop,
                 )
                 (state.status as? StreamStatus.Failed)?.let {
                     Text(stringResource(it.reason.messageRes()), color = MaterialTheme.colorScheme.error)

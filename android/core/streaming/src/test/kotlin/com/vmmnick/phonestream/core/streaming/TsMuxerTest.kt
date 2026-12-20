@@ -61,6 +61,35 @@ class TsMuxerTest {
     }
 
     @Test
+    fun `PMT lists H264 video and AAC audio`() {
+        val pmt = packets(TsMuxer().muxFrame(keyFrame, 0, isKey = true))[1]
+        val section = pmt.copyOfRange(5, pmt.size)
+        val sectionLength = ((section[1].toInt() and 0x0F) shl 8) or (section[2].toInt() and 0xFF)
+        val body = section.copyOfRange(0, 3 + sectionLength)
+        assertEquals(0x1B, body[12].toInt() and 0xFF)
+        assertEquals(0x0F, body[17].toInt() and 0xFF)
+        assertEquals(0x0101, ((body[18].toInt() and 0x1F) shl 8) or (body[19].toInt() and 0xFF))
+        val crc = TsMuxer.crc32Mpeg(body.copyOfRange(0, body.size - 4))
+        val stored = body.takeLast(4).fold(0) { acc, b -> (acc shl 8) or (b.toInt() and 0xFF) }
+        assertEquals(crc, stored)
+    }
+
+    @Test
+    fun `audio frames go to their own PID with an exact-length audio PES`() {
+        val muxer = TsMuxer()
+        muxer.muxFrame(keyFrame, 1_000_000, true)
+        val adts = ByteArray(300) { 1 }
+        val audio = packets(muxer.muxAudio(adts, 1_000_000) + muxer.muxAudio(adts, 1_021_333))
+        assertTrue(audio.all { pid(it) == 0x0101 })
+        audio.forEachIndexed { i, p -> assertEquals(i and 0x0F, p[3].toInt() and 0x0F) }
+        val first = audio.first()
+        val afLen = if (first[3].toInt() and 0x20 != 0) 1 + (first[4].toInt() and 0xFF) else 0
+        val pes = first.copyOfRange(4 + afLen, first.size)
+        assertEquals(0xC0, pes[3].toInt() and 0xFF)
+        assertEquals(3 + 5 + adts.size, ((pes[4].toInt() and 0xFF) shl 8) or (pes[5].toInt() and 0xFF))
+    }
+
+    @Test
     fun `CRC32 MPEG-2 matches reference value`() {
         // Standard PAT for program 1 -> PMT PID 0x1000 has CRC 0x2AB104B2.
         val pat = byteArrayOf(0x00, 0xB0.toByte(), 0x0D, 0x00, 0x01, 0xC1.toByte(), 0x00, 0x00, 0x00, 0x01, 0xF0.toByte(), 0x00)

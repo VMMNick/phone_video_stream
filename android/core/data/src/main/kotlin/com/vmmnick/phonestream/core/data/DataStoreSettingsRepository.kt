@@ -2,6 +2,7 @@ package com.vmmnick.phonestream.core.data
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -32,6 +33,7 @@ internal class DataStoreSettingsRepository @Inject constructor(
             prefs[Keys.FRAME_RATE] = next.frameRate.name
             prefs[Keys.CAMERA] = next.cameraFacing.name
             prefs[Keys.PORT] = next.port
+            prefs[Keys.AUDIO] = next.audioEnabled
         }
     }
 
@@ -42,6 +44,7 @@ internal class DataStoreSettingsRepository @Inject constructor(
             frameRate = enumOr(this[Keys.FRAME_RATE], defaults.frameRate),
             cameraFacing = enumOr(this[Keys.CAMERA], defaults.cameraFacing),
             port = this[Keys.PORT] ?: defaults.port,
+            audioEnabled = this[Keys.AUDIO] ?: defaults.audioEnabled,
         )
     }
 
@@ -53,5 +56,6 @@ internal class DataStoreSettingsRepository @Inject constructor(
         val FRAME_RATE = stringPreferencesKey("frame_rate")
         val CAMERA = stringPreferencesKey("camera")
         val PORT = intPreferencesKey("port")
+        val AUDIO = booleanPreferencesKey("audio")
     }
 }

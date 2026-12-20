@@ -46,6 +46,15 @@ class UpdateSettingsUseCaseTest {
     }
 
     @Test
+    fun `audio is on by default and toggles off and on`() = runTest {
+        assertEquals(true, settingsRepo.settings.value.audioEnabled)
+        useCase(SettingsChange.ToggleAudio)
+        assertEquals(false, settingsRepo.settings.value.audioEnabled)
+        useCase(SettingsChange.ToggleAudio)
+        assertEquals(true, settingsRepo.settings.value.audioEnabled)
+    }
+
+    @Test
     fun `sync use case pushes every saved settings change to the pipeline`() = runTest {
         val job = backgroundScope.launch { SyncPipelineWithSettingsUseCase(settingsRepo, streamRepo)() }
         runCurrent()

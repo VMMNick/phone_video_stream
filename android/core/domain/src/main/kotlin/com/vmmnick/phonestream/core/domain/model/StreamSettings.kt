@@ -18,6 +18,8 @@ data class StreamSettings(
     val frameRate: FrameRate = FrameRate.FPS_30,
     val cameraFacing: CameraFacing = CameraFacing.BACK,
     val port: Int = DEFAULT_PORT,
+    /** Send the phone's microphone along with the picture. */
+    val audioEnabled: Boolean = true,
 ) {
     /** Bitrate picked for good quality on home Wi-Fi without adding delay. */
     val bitrateBps: Int

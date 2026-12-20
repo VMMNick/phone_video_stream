@@ -5,54 +5,70 @@
 
 #define TS_SIZE 188
 #define VIDEO_PID 0x100
+#define AUDIO_PID 0x101
 
-void ts_demux_init(struct ts_demux *d, ts_frame_cb cb, void *opaque)
+static void pes_init(struct ts_pes *p, int pid, ts_frame_cb cb)
+{
+	memset(p, 0, sizeof(*p));
+	p->pid = pid;
+	p->cb = cb;
+	p->pts = -1;
+}
+
+static void pes_reset(struct ts_pes *p)
+{
+	p->size = 0;
+	p->expected = 0;
+	p->active = false;
+	p->pts = -1;
+}
+
+void ts_demux_init(struct ts_demux *d, ts_frame_cb video_cb, ts_frame_cb audio_cb, void *opaque)
 {
 	memset(d, 0, sizeof(*d));
-	d->cb = cb;
+	pes_init(&d->video, VIDEO_PID, video_cb);
+	pes_init(&d->audio, AUDIO_PID, audio_cb);
 	d->opaque = opaque;
-	d->pts = -1;
 }
 
 void ts_demux_free(struct ts_demux *d)
 {
-	free(d->pes);
-	d->pes = NULL;
-	d->pes_cap = 0;
+	free(d->video.buf);
+	free(d->audio.buf);
+	d->video.buf = d->audio.buf = NULL;
+	d->video.cap = d->audio.cap = 0;
 }
 
 void ts_demux_reset(struct ts_demux *d)
 {
 	d->pkt_fill = 0;
-	d->pes_size = 0;
-	d->pes_expected = 0;
-	d->in_pes = false;
-	d->pts = -1;
+	pes_reset(&d->video);
+	pes_reset(&d->audio);
 }
 
-static void append(struct ts_demux *d, const uint8_t *data, size_t size)
+static void append(struct ts_pes *p, const uint8_t *data, size_t size)
 {
-	if (d->pes_size + size > d->pes_cap) {
-		size_t cap = d->pes_cap ? d->pes_cap : 256 * 1024;
-		while (cap < d->pes_size + size)
+	if (p->size + size > p->cap) {
+		size_t cap = p->cap ? p->cap : 64 * 1024;
+		while (cap < p->size + size)
 			cap *= 2;
-		uint8_t *p = realloc(d->pes, cap);
-		if (!p)
+		uint8_t *b = realloc(p->buf, cap);
+		if (!b)
 			return;
-		d->pes = p;
-		d->pes_cap = cap;
+		p->buf = b;
+		p->cap = cap;
 	}
-	memcpy(d->pes + d->pes_size, data, size);
-	d->pes_size += size;
+	memcpy(p->buf + p->size, data, size);
+	p->size += size;
 }
 
-static void flush(struct ts_demux *d)
+static void flush(struct ts_demux *d, struct ts_pes *p)
 {
-	if (d->in_pes && d->pes_size > 0)
-		d->cb(d->opaque, d->pes, d->pes_size, d->pts);
-	d->in_pes = false;
-	d->pes_size = 0;
-	d->pes_expected = 0;
+	if (p->active && p->size > 0 && p->cb)
+		p->cb(d->opaque, p->buf, p->size, p->pts);
+	p->active = false;
+	p->size = 0;
+	p->expected = 0;
 }
 
 static int64_t read_pts(const uint8_t *p)
@@ -61,44 +77,45 @@ static int64_t read_pts(const uint8_t *p)
 	       ((int64_t)p[3] << 7) | ((int64_t)p[4] >> 1);
 }
 
-static void handle_packet(struct ts_demux *d, const uint8_t *p)
+static void handle_packet(struct ts_demux *d, const uint8_t *pkt)
 {
-	int pid = ((p[1] & 0x1F) << 8) | p[2];
-	if (pid != VIDEO_PID)
+	int pid = ((pkt[1] & 0x1F) << 8) | pkt[2];
+	struct ts_pes *p = pid == VIDEO_PID ? &d->video : pid == AUDIO_PID ? &d->audio : NULL;
+	if (!p)
 		return;
-	bool pusi = (p[1] & 0x40) != 0;
-	int afc = (p[3] >> 4) & 0x03;
+	bool pusi = (pkt[1] & 0x40) != 0;
+	int afc = (pkt[3] >> 4) & 0x03;
 	size_t off = 4;
 	if (afc & 0x02)
-		off += 1 + p[4];
+		off += 1 + pkt[4];
 	if (!(afc & 0x01) || off >= TS_SIZE)
 		return;
 
-	const uint8_t *payload = p + off;
+	const uint8_t *payload = pkt + off;
 	size_t len = TS_SIZE - off;
 
 	if (pusi) {
-		flush(d); /* previous unbounded PES ends here */
+		flush(d, p); /* previous unbounded PES ends here */
 		if (len < 9 || payload[0] != 0 || payload[1] != 0 || payload[2] != 1)
 			return;
 		size_t pes_len = ((size_t)payload[4] << 8) | payload[5];
 		size_t hdr_len = payload[8];
 		if (9 + hdr_len > len)
 			return;
-		d->pts = ((payload[7] & 0x80) && hdr_len >= 5) ? read_pts(payload + 9) : -1;
-		d->pes_expected = pes_len ? pes_len - 3 - hdr_len : 0;
-		d->in_pes = true;
+		p->pts = ((payload[7] & 0x80) && hdr_len >= 5) ? read_pts(payload + 9) : -1;
+		p->expected = pes_len ? pes_len - 3 - hdr_len : 0;
+		p->active = true;
 		payload += 9 + hdr_len;
 		len -= 9 + hdr_len;
 	}
-	if (!d->in_pes)
+	if (!p->active)
 		return;
 
-	if (d->pes_expected && d->pes_size + len > d->pes_expected)
-		len = d->pes_expected - d->pes_size;
-	append(d, payload, len);
-	if (d->pes_expected && d->pes_size >= d->pes_expected)
-		flush(d); /* bounded PES complete: decode right away */
+	if (p->expected && p->size + len > p->expected)
+		len = p->expected - p->size;
+	append(p, payload, len);
+	if (p->expected && p->size >= p->expected)
+		flush(d, p); /* bounded PES complete: decode right away */
 }
 
 void ts_demux_feed(struct ts_demux *d, const uint8_t *data, size_t size)

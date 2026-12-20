@@ -1,17 +1,23 @@
 package com.vmmnick.phonestream.core.media.engine
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.util.Size
 import android.view.Surface
+import androidx.core.content.ContextCompat
 import com.vmmnick.phonestream.core.domain.model.StreamError
 import com.vmmnick.phonestream.core.domain.model.StreamSettings
 import com.vmmnick.phonestream.core.domain.model.StreamStatus
@@ -20,6 +26,7 @@ import com.vmmnick.phonestream.core.media.camera.chooseStreamSize
 import com.vmmnick.phonestream.core.media.camera.createSession
 import com.vmmnick.phonestream.core.media.camera.findCameraId
 import com.vmmnick.phonestream.core.media.camera.openDevice
+import com.vmmnick.phonestream.core.media.encoder.AacEncoder
 import com.vmmnick.phonestream.core.media.encoder.H264Encoder
 import com.vmmnick.phonestream.core.streaming.DiscoveryBeacon
 import com.vmmnick.phonestream.core.streaming.H264StreamServer
@@ -41,7 +48,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Owns the camera → encoder → TCP pipeline.
+ * Owns the camera → encoder → TCP pipeline, plus the microphone → AAC encoder branch.
  *
  * All state lives on one camera thread and every change goes through [reconfigure],
  * which rebuilds the pipeline to match the wanted state: preview attached or not,
@@ -75,6 +82,9 @@ class StreamEngine @Inject constructor(
     private var beacon: DiscoveryBeacon? = null
     private var serverPort = -1
     @Volatile private var encoder: H264Encoder? = null
+    private var audioEncoder: AacEncoder? = null
+    /** Added to camera timestamps to put them on the System.nanoTime clock that audio uses. */
+    @Volatile private var videoPtsOffsetUs = 0L
     private var encoderConfig: EncoderConfig? = null
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
@@ -129,9 +139,18 @@ class StreamEngine @Inject constructor(
                 ?: throw PipelineException(StreamError.CAMERA_UNAVAILABLE, "No camera")
             val chars = cameraManager.getCameraCharacteristics(cameraId)
             val size = chars.chooseStreamSize(settings.resolution.width, settings.resolution.height)
+            videoPtsOffsetUs = if (
+                chars.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+                CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+            ) {
+                (System.nanoTime() - SystemClock.elapsedRealtimeNanos()) / 1000 // camera uses the boot-time clock
+            } else {
+                0L // "unknown" sources tick on the monotonic clock, like System.nanoTime()
+            }
             _previewSpec.value = PreviewSpec(size.width, size.height)
 
             updateServer()
+            updateAudio()
             updateEncoder(size)
 
             // A preview surface sized for a previous resolution would make the session fail; the
@@ -179,7 +198,28 @@ class StreamEngine @Inject constructor(
         }
     }
 
+    @SuppressLint("MissingPermission") // checked just below
+    private fun updateAudio() {
+        val srv = server
+        val want = srv != null && settings.audioEnabled &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!want) {
+            audioEncoder?.stop(); audioEncoder = null
+            return
+        }
+        if (audioEncoder != null || srv == null) return
+        // Sound is optional: if the microphone is busy or missing, keep streaming the picture.
+        audioEncoder = try {
+            AacEncoder { adts, pts -> srv.sendAudio(adts, pts) }.also { it.start() }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No microphone permission", e); null
+        } catch (e: Exception) {
+            Log.w(TAG, "Audio start failed, streaming video only", e); null
+        }
+    }
+
     private fun stopServer() {
+        audioEncoder?.stop(); audioEncoder = null
         beacon?.stop(); beacon = null
         server?.stop(); server = null
         serverPort = -1
@@ -200,7 +240,7 @@ class StreamEngine @Inject constructor(
             val srv = server ?: return
             try {
                 encoder = H264Encoder(wanted.size.width, wanted.size.height, wanted.fps, wanted.bitrate) { data, pts, key ->
-                    srv.sendFrame(data, pts, key)
+                    srv.sendFrame(data, pts + videoPtsOffsetUs, key)
                 }.also { it.start() }
                 encoderConfig = wanted
             } catch (e: Exception) {

@@ -49,7 +49,7 @@ class TcpStreamServer(
         onClientCountChanged(0)
     }
 
-    /** Sends one muxed frame to all clients. */
+    /** Sends one muxed frame (video or audio) to all clients. */
     fun broadcast(data: ByteArray, isKey: Boolean) {
         for (c in clients) c.offer(data, isKey)
     }
@@ -115,6 +115,6 @@ class TcpStreamServer(
     }
 
     companion object {
-        private const val MAX_QUEUED_FRAMES = 45 // ~1.5 s at 30 fps
+        private const val MAX_QUEUED_FRAMES = 120 // ~1.5 s of 30 fps video plus 48 kHz AAC audio
     }
 }

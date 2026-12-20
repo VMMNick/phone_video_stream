@@ -19,6 +19,8 @@
     <string name="connection_obs_hint">OBS: Джерела → + → Медіаджерело → зніміть «Локальний файл» → вставте адресу в поле «Вхід», «Формат входу»: mpegts.</string>
     <string name="settings_quality">Якість</string>
     <string name="settings_fps">%d fps</string>
+    <string name="settings_audio_on">Звук з мікрофона: увімкнено</string>
+    <string name="settings_audio_off">Звук з мікрофона: вимкнено</string>
     <string name="settings_camera_back">Камера: основна (торкніться, щоб змінити)</string>
     <string name="settings_camera_front">Камера: фронтальна (торкніться, щоб змінити)</string>
 </resources>
