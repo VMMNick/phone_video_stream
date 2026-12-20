@@ -2,6 +2,7 @@ import com.android.build.api.dsl.CommonExtension
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.artifacts.MinimalExternalModuleDependency
+import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.artifacts.VersionCatalog
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
@@ -43,9 +44,16 @@ internal fun Project.configureKotlinAndroid(commonExtension: CommonExtension<*, 
     addUnitTestDependencies()
 }
 
+/** Targets Java 17 bytecode with whatever JDK runs Gradle (no toolchain download needed). */
 internal fun Project.configureKotlinJvm() {
+    extensions.configure<JavaPluginExtension> {
+        sourceCompatibility = JAVA_VERSION
+        targetCompatibility = JAVA_VERSION
+    }
     extensions.configure<KotlinJvmProjectExtension> {
-        jvmToolchain(17)
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
     }
     addUnitTestDependencies()
 }

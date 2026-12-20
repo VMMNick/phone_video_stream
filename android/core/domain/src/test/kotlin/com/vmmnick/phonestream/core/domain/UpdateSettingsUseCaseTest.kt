@@ -11,12 +11,14 @@ import com.vmmnick.phonestream.core.domain.usecase.SyncPipelineWithSettingsUseCa
 import com.vmmnick.phonestream.core.domain.usecase.UpdateSettingsUseCase
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class UpdateSettingsUseCaseTest {
     private val settingsRepo = object : SettingsRepository {
         override val settings = MutableStateFlow(StreamSettings())

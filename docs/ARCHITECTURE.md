@@ -1,0 +1,67 @@
+# Архітектура
+
+## Стек і чому саме він
+
+| Шар | Вибір | Чому |
+|---|---|---|
+| Мова | Kotlin, Coroutines/Flow | Стандарт Android; потоки камери, кодера й мережі поєднуються через Flow. |
+| UI | Jetpack Compose + Material 3, одна Activity | Декларативний UI, стан одним потоком (UDF). |
+| Архітектура | Clean Architecture + MVVM, багатомодульний проєкт | Домен не залежить від Android; кожен шар тестується окремо. |
+| DI | Hilt (KSP) | Рекомендований Google, перевірка графа на етапі компіляції. |
+| Камера | Camera2 | Камера малює прямо у вхідну Surface кодера; можна зафіксувати fps. CameraX VideoCapture пише лише у файл. |
+| Кодування | MediaCodec, апаратний H.264 | Baseline без B-кадрів, CBR, GOP 1 с, `KEY_LOW_LATENCY`. Майже не навантажує CPU. |
+| Контейнер | MPEG-TS (власний муксер) | Потоковий формат, FFmpeg/OBS читає його з будь-якого місця; ~200 рядків без нативних бібліотек. |
+| Транспорт | TCP, телефон — сервер | Єдиний варіант, що проходить через `adb forward` (USB-тунель тільки TCP) і однаково працює по Wi-Fi. |
+| Фон | Foreground Service (type `camera`) + WifiLock + WakeLock | Стрім не обривається при вимкненому екрані. |
+| Налаштування | Jetpack DataStore | Асинхронне сховище замість SharedPreferences. |
+| Збірка | Gradle Kotlin DSL, version catalog, convention-плагіни в `build-logic` | Одне місце для версій і спільних налаштувань модулів. |
+| Тести | JUnit 4, kotlinx-coroutines-test, Turbine | Муксер і сервер тестуються на JVM без телефону. |
+
+### Відкинуті варіанти
+- **RTMP** — в OBS немає вбудованого RTMP-сервера, потрібен би був nginx-rtmp/MediaMTX на ПК.
+- **SRT / WebRTC / RTP** — UDP, не проходить через USB-тунель adb.
+- **NDI** — потрібен плагін OBS і NDI SDK з ліцензією, по USB не працює.
+- **Свій плагін OBS** — найменша затримка, але C/C++ і збірка під кожну версію OBS. Можливий наступний етап.
+
+## Модулі і залежності
+
+```
+            :app
+           /  |  \
+ :feature:stream  :core:data
+      |    \          |
+      |   :core:media |
+      |    /     \    |
+   :core:domain   :core:streaming
+```
+
+- `:core:domain` (JVM) — `StreamSettings`, `StreamStatus`, `NetworkEndpoint`; інтерфейси `StreamRepository`, `SettingsRepository`, `NetworkInfoRepository`; use case'и. Не знає про Android.
+- `:core:streaming` (JVM) — `TsMuxer` (PAT/PMT, PES, PCR, CRC32), `TcpStreamServer` (клієнти стартують з ключового кадру, повільні відкидаються до наступного), фасад `H264StreamServer`.
+- `:core:media` (Android) — `StreamEngine` (Camera2 + `H264Encoder` + сервер), `StreamingService`, реалізація `StreamRepository`, `CameraPreviewController` для UI.
+- `:core:data` (Android) — DataStore-налаштування, список IP-адрес з оновленням при зміні мережі.
+- `:feature:stream` — `StreamViewModel` (StateFlow `StreamUiState`, дії `StreamAction`), Compose-екран.
+- `:app` — `Application` з Hilt, `MainActivity`, тема.
+
+## Потік даних
+
+```
+Camera2 ──Surface──▶ MediaCodec (H.264, Annex-B)
+   │                       │ кадр + PTS + isKey
+   └──Surface──▶ превʼю    ▼
+                     TsMuxer ──188-байтові пакети──▶ TcpStreamServer ──▶ OBS (FFmpeg)
+```
+
+`StreamEngine` тримає весь стан на одному потоці камери. Кожна зміна (старт/стоп, зміна камери чи роздільності,
+поява/зникнення превʼю) проходить через `reconfigure()`, яка перебудовує конвеєр під бажаний стан.
+Муксер живе разом із сервером, тому мітки часу безперервні навіть після перезапуску кодера.
+
+## Протокол
+- TCP-порт 9000 (налаштовується в `StreamSettings`).
+- Потік: MPEG-TS, одна програма, відео PID 0x100 (H.264, stream_type 0x1B), PMT PID 0x1000.
+- PAT/PMT і SPS/PPS повторюються перед кожним ключовим кадром (раз на секунду).
+- При підключенні нового клієнта кодер одразу видає ключовий кадр.
+
+## Наступні етапи
+1. Звук: AAC з мікрофона в тому ж MPEG-TS.
+2. Зручності: автоматичний `adb forward` (маленька утиліта для ПК), QR-код з адресою, вибір порту в UI.
+3. Нижча затримка: власний плагін OBS або WHEP-джерело.
