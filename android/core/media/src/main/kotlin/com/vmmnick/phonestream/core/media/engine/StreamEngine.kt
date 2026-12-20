@@ -5,8 +5,10 @@ import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.provider.Settings
 import android.util.Log
 import android.util.Size
 import android.view.Surface
@@ -19,6 +21,7 @@ import com.vmmnick.phonestream.core.media.camera.createSession
 import com.vmmnick.phonestream.core.media.camera.findCameraId
 import com.vmmnick.phonestream.core.media.camera.openDevice
 import com.vmmnick.phonestream.core.media.encoder.H264Encoder
+import com.vmmnick.phonestream.core.streaming.DiscoveryBeacon
 import com.vmmnick.phonestream.core.streaming.H264StreamServer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -47,7 +50,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class StreamEngine @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
 ) : CameraPreviewController {
 
     private val cameraManager = context.getSystemService(CameraManager::class.java)
@@ -69,6 +72,7 @@ class StreamEngine @Inject constructor(
 
     // ---- Actual pipeline state (camera thread only) ----
     private var server: H264StreamServer? = null
+    private var beacon: DiscoveryBeacon? = null
     private var serverPort = -1
     @Volatile private var encoder: H264Encoder? = null
     private var encoderConfig: EncoderConfig? = null
@@ -161,11 +165,7 @@ class StreamEngine @Inject constructor(
 
     private fun updateServer() {
         val wantPort = if (streaming) settings.port else -1
-        if (server != null && serverPort != wantPort) {
-            server?.stop()
-            server = null
-            serverPort = -1
-        }
+        if (server != null && serverPort != wantPort) stopServer()
         if (wantPort > 0 && server == null) {
             val s = H264StreamServer(
                 port = wantPort,
@@ -175,8 +175,20 @@ class StreamEngine @Inject constructor(
             s.start() // throws BindException if the port is busy
             server = s
             serverPort = wantPort
+            beacon = DiscoveryBeacon(deviceName(), wantPort).also { it.start() }
         }
     }
+
+    private fun stopServer() {
+        beacon?.stop(); beacon = null
+        server?.stop(); server = null
+        serverPort = -1
+    }
+
+    /** The name the user gave the phone (Settings → About), or the model as a fallback. */
+    private fun deviceName(): String =
+        Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
     private fun updateEncoder(size: Size) {
         val wanted = if (streaming) EncoderConfig(size, settings.frameRate.fps, settings.bitrateBps) else null
@@ -211,7 +223,7 @@ class StreamEngine @Inject constructor(
         streaming = false
         closeCamera()
         encoder?.stop(); encoder = null; encoderConfig = null
-        server?.stop(); server = null; serverPort = -1
+        stopServer()
         _status.value = StreamStatus.Failed(error)
     }
 

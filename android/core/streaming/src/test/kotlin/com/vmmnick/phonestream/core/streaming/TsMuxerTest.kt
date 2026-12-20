@@ -48,6 +48,19 @@ class TsMuxerTest {
     }
 
     @Test
+    fun `small frames carry an exact PES length, large ones use unbounded length`() {
+        fun pesLength(frame: ByteArray): Int {
+            val first = packets(TsMuxer().muxFrame(frame, 0, isKey = false)).first()
+            val afLen = first[4].toInt() and 0xFF
+            val pes = first.copyOfRange(5 + afLen, first.size)
+            return ((pes[4].toInt() and 0xFF) shl 8) or (pes[5].toInt() and 0xFF)
+        }
+        // 3 header bytes + 5 PTS bytes + 6 AUD bytes + payload
+        assertEquals(3 + 5 + 6 + deltaFrame.size, pesLength(deltaFrame))
+        assertEquals(0, pesLength(ByteArray(70_000)))
+    }
+
+    @Test
     fun `CRC32 MPEG-2 matches reference value`() {
         // Standard PAT for program 1 -> PMT PID 0x1000 has CRC 0x2AB104B2.
         val pat = byteArrayOf(0x00, 0xB0.toByte(), 0x0D, 0x00, 0x01, 0xC1.toByte(), 0x00, 0x00, 0x00, 0x01, 0xF0.toByte(), 0x00)

@@ -50,7 +50,11 @@ class TsMuxer {
         val pes = ByteArray(14 + AUD.size + annexB.size)
         var i = 0
         pes[i++] = 0; pes[i++] = 0; pes[i++] = 1; pes[i++] = 0xE0.toByte() // video stream id
-        pes[i++] = 0; pes[i++] = 0 // PES length 0 = unbounded (allowed for video in TS)
+        // Bounded length lets the receiver hand the frame to the decoder as soon as its last byte arrives,
+        // instead of waiting for the next frame. Frames over 64 KB fall back to 0 (unbounded, allowed for video).
+        val pesLength = pes.size - 6
+        val lengthField = if (pesLength <= 0xFFFF) pesLength else 0
+        pes[i++] = (lengthField shr 8).toByte(); pes[i++] = lengthField.toByte()
         pes[i++] = 0x80.toByte() // marker bits '10'
         pes[i++] = 0x80.toByte() // PTS only
         pes[i++] = 5 // header data length
