@@ -12,6 +12,7 @@
 #include "decoder.h"
 #include "discovery.h"
 #include "net.h"
+#include "pin-auth.h"
 #include "ts-demux.h"
 
 #define S_DEVICE "device"
@@ -19,6 +20,8 @@
 #define S_PORT "port"
 #define S_REFRESH "refresh"
 #define S_HELP "help"
+#define S_PIN "pin"
+#define S_STATUS "status"
 
 #define DEVICE_USB "usb"
 #define DEVICE_MANUAL "manual"
@@ -33,7 +36,10 @@ struct phone_source {
 	pthread_mutex_t cfg_mutex;
 	char *device;
 	char *manual_host;
+	char *pin;
 	int port;
+	/* Last ps_auth_result, so the properties can say why there is no picture. */
+	volatile long auth_state;
 	volatile long config_changed;
 
 	pthread_t thread;
@@ -226,6 +232,7 @@ static void *receive_thread(void *data)
 
 	while (!ps->stop && ps->video) {
 		os_atomic_set_long(&ps->config_changed, 0);
+		int wait_ms = 1000;
 
 		if (!resolve_target(ps, &t)) {
 			snprintf(status, sizeof(status), "waiting for the selected phone to appear on the network");
@@ -244,7 +251,38 @@ static void *receive_thread(void *data)
 			goto retry;
 		}
 
-		blog(LOG_INFO, "[phonestream] connected to %s:%u%s", t.host, t.port, t.usb ? " (USB)" : "");
+		char pin[32];
+		pthread_mutex_lock(&ps->cfg_mutex);
+		snprintf(pin, sizeof(pin), "%s", ps->pin ? ps->pin : "");
+		pthread_mutex_unlock(&ps->cfg_mutex);
+		size_t leftover = 0;
+		enum ps_auth_result auth = ps_auth_handshake(s, pin, buf, 64 * 1024, &leftover);
+		os_atomic_set_long(&ps->auth_state, auth);
+		if (auth != PS_AUTH_OPEN && auth != PS_AUTH_OK) {
+			ps_socket_close(s);
+			switch (auth) {
+			case PS_AUTH_NEED_PIN:
+				snprintf(status, sizeof(status), "the phone asks for a PIN; enter it in the source properties");
+				wait_ms = 60000; /* until the PIN is entered (a settings change wakes us) */
+				break;
+			case PS_AUTH_DENIED:
+				snprintf(status, sizeof(status), "wrong PIN");
+				wait_ms = 60000; /* retrying the same PIN would only lock the phone */
+				break;
+			case PS_AUTH_LOCKED:
+				snprintf(status, sizeof(status), "too many wrong PINs, the phone waits 30 s");
+				wait_ms = 30000;
+				break;
+			default:
+				snprintf(status, sizeof(status), "connection to %s:%u failed during the PIN check", t.host,
+					 t.port);
+				break;
+			}
+			goto retry;
+		}
+
+		blog(LOG_INFO, "[phonestream] connected to %s:%u%s%s", t.host, t.port, t.usb ? " (USB)" : "",
+		     auth == PS_AUTH_OK ? ", PIN accepted" : "");
 		last_log[0] = 0;
 		ts_demux_reset(&ps->demux);
 		ps_video_decoder_flush(ps->video);
@@ -252,6 +290,8 @@ static void *receive_thread(void *data)
 			ps_audio_decoder_flush(ps->audio);
 		ps->clock_valid = false;
 		last_data = os_gettime_ns();
+		if (leftover)
+			ts_demux_feed(&ps->demux, buf, leftover);
 
 		while (!ps->stop && !os_atomic_load_long(&ps->config_changed)) {
 			int n = ps_recv(s, buf, 64 * 1024, 500);
@@ -276,7 +316,7 @@ static void *receive_thread(void *data)
 			snprintf(last_log, sizeof(last_log), "%s", status);
 		}
 		clear_picture(ps);
-		sleep_unless_stopped(ps, 1000);
+		sleep_unless_stopped(ps, wait_ms);
 	}
 
 	ps_audio_decoder_destroy(ps->audio);
@@ -301,8 +341,10 @@ static void phone_update(void *data, obs_data_t *settings)
 	pthread_mutex_lock(&ps->cfg_mutex);
 	bfree(ps->device);
 	bfree(ps->manual_host);
+	bfree(ps->pin);
 	ps->device = bstrdup(obs_data_get_string(settings, S_DEVICE));
 	ps->manual_host = bstrdup(obs_data_get_string(settings, S_MANUAL_HOST));
+	ps->pin = bstrdup(obs_data_get_string(settings, S_PIN));
 	ps->port = (int)obs_data_get_int(settings, S_PORT);
 	if (ps->port <= 0 || ps->port > 65535)
 		ps->port = DEFAULT_PORT;
@@ -332,6 +374,7 @@ static void phone_destroy(void *data)
 	ts_demux_free(&ps->demux);
 	bfree(ps->device);
 	bfree(ps->manual_host);
+	bfree(ps->pin);
 	pthread_mutex_destroy(&ps->cfg_mutex);
 	bfree(ps);
 }
@@ -407,6 +450,27 @@ static obs_properties_t *phone_properties(void *data)
 	obs_properties_add_button2(props, S_REFRESH, obs_module_text("Refresh"), refresh_clicked, ps);
 	obs_properties_add_text(props, S_MANUAL_HOST, obs_module_text("ManualHost"), OBS_TEXT_DEFAULT);
 	obs_properties_add_int(props, S_PORT, obs_module_text("Port"), 1024, 65535, 1);
+	obs_properties_add_text(props, S_PIN, obs_module_text("Pin"), OBS_TEXT_PASSWORD);
+
+	const char *problem = NULL;
+	switch (ps ? os_atomic_load_long(&ps->auth_state) : PS_AUTH_OPEN) {
+	case PS_AUTH_NEED_PIN:
+		problem = "Status.NeedPin";
+		break;
+	case PS_AUTH_DENIED:
+		problem = "Status.Denied";
+		break;
+	case PS_AUTH_LOCKED:
+		problem = "Status.Locked";
+		break;
+	default:
+		break;
+	}
+	if (problem) {
+		obs_property_t *st = obs_properties_add_text(props, S_STATUS, obs_module_text(problem), OBS_TEXT_INFO);
+		obs_property_text_set_info_type(st, OBS_TEXT_INFO_WARNING);
+		obs_property_text_set_info_word_wrap(st, true);
+	}
 
 	obs_property_t *help = obs_properties_add_text(
 		props, S_HELP, obs_module_text(ps_adb_path() ? "Help" : "Help.NoAdb"), OBS_TEXT_INFO);

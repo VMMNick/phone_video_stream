@@ -48,7 +48,8 @@ endif()
 
 target_sources(
   ${CMAKE_PROJECT_NAME}
-  PRIVATE src/plugin-main.c src/phone-source.c src/discovery.c src/adb.c src/net.c src/ts-demux.c
+  PRIVATE src/plugin-main.c src/phone-source.c src/discovery.c src/adb.c src/net.c src/ts-demux.c src/sha256.c
+          src/pin-auth.c
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

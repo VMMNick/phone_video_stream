@@ -65,12 +65,23 @@ AudioRecord ──PCM──▶ MediaCodec (AAC-LC) ──ADTS + PTS──┘
 поява/зникнення превʼю) проходить через `reconfigure()`, яка перебудовує конвеєр під бажаний стан.
 Муксер живе разом із сервером, тому мітки часу безперервні навіть після перезапуску кодера.
 
+Керування камерою (`CameraControls`: зум, фокус у точці з фіксацією, корекція й фіксація експозиції, стабілізація)
+не перезапускає конвеєр: `applyControls()` лише перебудовує повторюваний запит Camera2. Точку дотику на превʼю
+`CameraControlMath.kt` переводить у координати сенсора з урахуванням повороту, дзеркала фронтальної камери, обрізки 16:9 і зуму.
+
+Якість зв'язку: `TcpStreamServer.stats()` дає заповнення черг і кількість скинутих відставань, `LinkQualityMeter`
+робить з цього «добрий / слабкий / поганий» за останні 10 с. Заряд, температуру й сигнал Wi-Fi дає `AndroidDeviceStatusRepository`.
+Усе це показується лише на екрані телефону.
+
 ## Протокол
 - TCP-порт 9000 (налаштовується в `StreamSettings`).
 - Потік: MPEG-TS, одна програма, відео PID 0x100 (H.264, stream_type 0x1B), звук PID 0x101 (AAC-LC у ADTS, stream_type 0x0F, 48 кГц моно), PMT PID 0x1000.
 - Синхронізація: мітки часу камери переводяться на годинник `System.nanoTime()` (з `SENSOR_INFO_TIMESTAMP_SOURCE`), звук бере мітки з `AudioRecord.getTimestamp()` на тому ж годиннику й переприв'язується кожні ~5 с.
 - PAT/PMT і SPS/PPS повторюються перед кожним ключовим кадром (раз на секунду).
 - При підключенні нового клієнта кодер одразу видає ключовий кадр.
+- PIN (необов'язково, `PinAuth.kt` і `pin-auth.c`): телефон спершу шле `PHONESTREAM/1 AUTH <nonce>\n`, клієнт відповідає
+  `PHONESTREAM/1 PIN <hex SHA-256("<nonce>:<pin>")>\n`, телефон — `PHONESTREAM/1 OK\n` і далі MPEG-TS, або `DENIED` / `LOCKED` і закриває з'єднання.
+  Після 5 неправильних PIN поспіль телефон 30 с відповідає `LOCKED`. Без PIN потік починається одразу, як раніше.
 
 ## Плагін OBS (`obs-plugin/`)
 
@@ -83,6 +94,7 @@ AudioRecord ──PCM──▶ MediaCodec (AAC-LC) ──ADTS + PTS──┘
 | `discovery.c` | Слухає UDP 9001, тримає список телефонів, що оголошувались за останні 6 с. |
 | `adb.c` | Шукає `adb` (поруч із плагіном, SDK Android Studio, ANDROID_HOME, PATH) і робить `adb forward`. |
 | `net.c` | TCP/UDP через Winsock або BSD sockets. |
+| `pin-auth.c`, `sha256.c` | Перевірка PIN на початку з'єднання (див. «Протокол»). |
 | `decoder-mf.c` | Windows: декодери, вбудовані у Windows (Media Foundation, H.264 і AAC). |
 | `decoder-ffmpeg.c` | Linux і macOS: ті самі декодери через FFmpeg `avcodec`. |
 
@@ -97,7 +109,15 @@ AudioRecord ──PCM──▶ MediaCodec (AAC-LC) ──ADTS + PTS──┘
 `PHONESTREAM/1 name=<назва телефону> port=9000`. IP плагін бере з адреси відправника.
 Установник додає правило брандмауера Windows для цього порту.
 
+### Установник
+`installer/PhoneStream.nsi` (NSIS) збирає `PhoneStream-Setup.exe`: копіює плагін у `%ProgramData%\obs-studio\plugins\phonestream`,
+додає правило брандмауера й запис у «Параметри → Програми» з деінсталятором. `build-windows.ps1` сам завантажує NSIS 3.13 (перевіряє SHA-256).
+
+### Підпис APK
+Реліз підписується власним ключем, що лежить поза репозиторієм. `android/keystore.properties` (не потрапляє в git) вказує на нього:
+`storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Без цього файлу (наприклад, у CI) реліз підписується debug-ключем.
+
 ## Наступні етапи
 1. Апаратне декодування в плагіні (D3D11VA).
-2. Установник .exe і збірка плагіна в GitHub Actions.
+2. Збірка плагіна й установника в GitHub Actions.
 3. Стерео й вибір мікрофона (зовнішній, Bluetooth).

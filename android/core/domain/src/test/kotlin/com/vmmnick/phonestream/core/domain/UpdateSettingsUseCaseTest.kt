@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import com.vmmnick.phonestream.core.domain.usecase.isNewerVersion
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -83,5 +85,28 @@ class UpdateSettingsUseCaseTest {
         useCase(SettingsChange.SetResolution(Resolution.FHD_1080))
         assertEquals(Resolution.FHD_1080, settingsRepo.settings.value.resolution)
         assertEquals(8_000_000, settingsRepo.settings.value.bitrateBps)
+    }
+
+    @Test
+    fun `turning on PIN makes a 4-digit PIN that stays when toggled off and on`() = runTest {
+        assertEquals(null, settingsRepo.settings.value.activePin)
+        useCase(SettingsChange.TogglePin)
+        val pin = settingsRepo.settings.value.activePin!!
+        assertEquals(true, StreamSettings.isValidPin(pin))
+        useCase(SettingsChange.TogglePin)
+        assertEquals(null, settingsRepo.settings.value.activePin)
+        useCase(SettingsChange.TogglePin)
+        assertEquals(pin, settingsRepo.settings.value.activePin)
+        useCase(SettingsChange.NewPin)
+        assertNotEquals(pin, settingsRepo.settings.value.activePin)
+    }
+
+    @Test
+    fun `version comparison`() {
+        assertEquals(true, isNewerVersion("v0.4.0", "0.3.0"))
+        assertEquals(true, isNewerVersion("0.10.0", "0.9.9"))
+        assertEquals(false, isNewerVersion("v0.4.0", "0.4.0"))
+        assertEquals(false, isNewerVersion("0.3.1", "0.4.0"))
+        assertEquals(true, isNewerVersion("1.0", "0.9.9-beta"))
     }
 }

@@ -35,6 +35,8 @@ internal class DataStoreSettingsRepository @Inject constructor(
             prefs[Keys.PORT] = next.port
             prefs[Keys.AUDIO] = next.audioEnabled
             prefs[Keys.BITRATE] = next.bitrateLevel.name
+            prefs[Keys.PIN_ENABLED] = next.pinEnabled
+            prefs[Keys.PIN] = next.pin
         }
     }
 
@@ -47,6 +49,8 @@ internal class DataStoreSettingsRepository @Inject constructor(
             port = this[Keys.PORT] ?: defaults.port,
             audioEnabled = this[Keys.AUDIO] ?: defaults.audioEnabled,
             bitrateLevel = enumOr(this[Keys.BITRATE], defaults.bitrateLevel),
+            pinEnabled = this[Keys.PIN_ENABLED] ?: defaults.pinEnabled,
+            pin = this[Keys.PIN] ?: defaults.pin,
         )
     }
 
@@ -60,5 +64,7 @@ internal class DataStoreSettingsRepository @Inject constructor(
         val PORT = intPreferencesKey("port")
         val AUDIO = booleanPreferencesKey("audio")
         val BITRATE = stringPreferencesKey("bitrate_level")
+        val PIN_ENABLED = booleanPreferencesKey("pin_enabled")
+        val PIN = stringPreferencesKey("pin")
     }
 }

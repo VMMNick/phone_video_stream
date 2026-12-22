@@ -1,6 +1,7 @@
 package com.vmmnick.phonestream.core.media.di
 
 import com.vmmnick.phonestream.core.domain.repository.StreamRepository
+import com.vmmnick.phonestream.core.media.engine.CameraControls
 import com.vmmnick.phonestream.core.media.engine.CameraPreviewController
 import com.vmmnick.phonestream.core.media.engine.EngineStreamRepository
 import com.vmmnick.phonestream.core.media.engine.StreamEngine
@@ -17,4 +18,7 @@ internal abstract class MediaModule {
 
     @Binds
     abstract fun bindPreviewController(impl: StreamEngine): CameraPreviewController
+
+    @Binds
+    abstract fun bindCameraControls(impl: StreamEngine): CameraControls
 }

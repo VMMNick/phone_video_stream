@@ -30,7 +30,14 @@ data class StreamSettings(
     /** Send the phone's microphone along with the picture. */
     val audioEnabled: Boolean = true,
     val bitrateLevel: BitrateLevel = BitrateLevel.STANDARD,
+    /** Ask viewers for [pin] before sending the picture (see the PIN check in core:streaming). */
+    val pinEnabled: Boolean = false,
+    /** Four digits; generated when protection is first turned on. */
+    val pin: String = "",
 ) {
+    /** The PIN the stream server must check, or null for an open stream. */
+    val activePin: String? get() = pin.takeIf { pinEnabled && isValidPin(it) }
+
     /** Bitrate for the chosen resolution and frame rate (good quality on home Wi-Fi), scaled by [bitrateLevel]. */
     val bitrateBps: Int
         get() {
@@ -44,5 +51,11 @@ data class StreamSettings(
 
     companion object {
         const val DEFAULT_PORT = 9000
+        const val PIN_LENGTH = 4
+
+        fun isValidPin(pin: String): Boolean = pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }
+
+        fun newPin(random: java.util.Random = java.security.SecureRandom()): String =
+            (1..PIN_LENGTH).joinToString("") { random.nextInt(10).toString() }
     }
 }

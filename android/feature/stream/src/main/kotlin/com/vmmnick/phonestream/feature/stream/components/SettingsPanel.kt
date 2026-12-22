@@ -7,6 +7,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -68,6 +71,26 @@ fun SettingsPanel(
                     else R.string.settings_camera_front,
                 ),
             )
+        }
+        FilterChip(
+            selected = settings.pinEnabled,
+            onClick = { onChange(SettingsChange.TogglePin) },
+            label = { Text(stringResource(if (settings.pinEnabled) R.string.pin_on else R.string.pin_off)) },
+        )
+        val pin = settings.activePin
+        if (pin != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.pin_value, pin),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { onChange(SettingsChange.NewPin) }) { Text(stringResource(R.string.pin_new)) }
+            }
+            Text(stringResource(R.string.pin_hint), style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text(stringResource(R.string.pin_off_hint), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

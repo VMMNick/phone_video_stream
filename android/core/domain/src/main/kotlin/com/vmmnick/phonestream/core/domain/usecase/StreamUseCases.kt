@@ -1,13 +1,17 @@
 package com.vmmnick.phonestream.core.domain.usecase
 
+import com.vmmnick.phonestream.core.domain.model.AppUpdate
 import com.vmmnick.phonestream.core.domain.model.BitrateLevel
+import com.vmmnick.phonestream.core.domain.model.DeviceStatus
 import com.vmmnick.phonestream.core.domain.model.CameraFacing
 import com.vmmnick.phonestream.core.domain.model.NetworkEndpoint
 import com.vmmnick.phonestream.core.domain.model.FrameRate
 import com.vmmnick.phonestream.core.domain.model.Resolution
 import com.vmmnick.phonestream.core.domain.model.StreamSettings
 import com.vmmnick.phonestream.core.domain.model.StreamStatus
+import com.vmmnick.phonestream.core.domain.repository.DeviceStatusRepository
 import com.vmmnick.phonestream.core.domain.repository.NetworkInfoRepository
+import com.vmmnick.phonestream.core.domain.repository.UpdateRepository
 import com.vmmnick.phonestream.core.domain.repository.SettingsRepository
 import com.vmmnick.phonestream.core.domain.repository.StreamRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +57,10 @@ sealed interface SettingsChange {
     data class SetBitrateLevel(val value: BitrateLevel) : SettingsChange
     data object ToggleCamera : SettingsChange
     data object ToggleAudio : SettingsChange
+    /** Turns PIN protection on (making a PIN if there is none yet) or off. */
+    data object TogglePin : SettingsChange
+    /** Replaces the PIN with a new random one; connected viewers must enter it again. */
+    data object NewPin : SettingsChange
 }
 
 /** Persists a settings change. The pipeline picks it up through [SyncPipelineWithSettingsUseCase]. */
@@ -94,4 +102,38 @@ internal fun StreamSettings.apply(change: SettingsChange): StreamSettings = when
         cameraFacing = if (cameraFacing == CameraFacing.BACK) CameraFacing.FRONT else CameraFacing.BACK,
     )
     SettingsChange.ToggleAudio -> copy(audioEnabled = !audioEnabled)
+    SettingsChange.TogglePin -> copy(
+        pinEnabled = !pinEnabled,
+        pin = if (StreamSettings.isValidPin(pin)) pin else StreamSettings.newPin(),
+    )
+    SettingsChange.NewPin -> copy(pin = generateSequence { StreamSettings.newPin() }.first { it != pin })
+}
+
+class ObserveDeviceStatusUseCase @Inject constructor(
+    private val deviceStatusRepository: DeviceStatusRepository,
+) {
+    operator fun invoke(): Flow<DeviceStatus> = deviceStatusRepository.status
+}
+
+/** Returns the newer release if GitHub has one, otherwise null. */
+class CheckForUpdateUseCase @Inject constructor(
+    private val updateRepository: UpdateRepository,
+) {
+    suspend operator fun invoke(): AppUpdate? {
+        val latest = updateRepository.latestRelease() ?: return null
+        return latest.takeIf { isNewerVersion(it.version, updateRepository.currentVersion) }
+    }
+}
+
+/** Compares dotted versions like "0.10.1" > "0.9.3"; a leading "v" and suffixes like "-beta" are ignored. */
+fun isNewerVersion(candidate: String, current: String): Boolean {
+    fun parts(v: String) = v.trim().removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+    val a = parts(candidate)
+    val b = parts(current)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }
+        val y = b.getOrElse(i) { 0 }
+        if (x != y) return x > y
+    }
+    return false
 }

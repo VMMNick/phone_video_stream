@@ -28,6 +28,9 @@ ps_socket ps_tcp_connect(const char *host, uint16_t port, int timeout_ms);
 /* Receive with a timeout. Returns >0 bytes, 0 on timeout, -1 on error/closed. */
 int ps_recv(ps_socket s, uint8_t *buf, size_t len, int timeout_ms);
 
+/* Sends all of data. Returns false if the connection failed. */
+bool ps_send_all(ps_socket s, const void *data, size_t len);
+
 /* UDP socket bound to 0.0.0.0:port with address reuse. */
 ps_socket ps_udp_bind(uint16_t port);
 

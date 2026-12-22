@@ -114,6 +114,19 @@ int ps_recv(ps_socket s, uint8_t *buf, size_t len, int timeout_ms)
 	return n > 0 ? n : -1;
 }
 
+bool ps_send_all(ps_socket s, const void *data, size_t len)
+{
+	const char *p = data;
+	while (len > 0) {
+		int n = (int)send(s, p, (int)len, 0);
+		if (n <= 0)
+			return false;
+		p += n;
+		len -= (size_t)n;
+	}
+	return true;
+}
+
 ps_socket ps_udp_bind(uint16_t port)
 {
 	ps_socket s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);

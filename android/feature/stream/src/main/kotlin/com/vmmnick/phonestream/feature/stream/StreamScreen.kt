@@ -41,7 +41,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vmmnick.phonestream.core.domain.model.StreamError
 import com.vmmnick.phonestream.core.domain.model.StreamStatus
+import com.vmmnick.phonestream.core.media.engine.CameraControls
 import com.vmmnick.phonestream.core.media.engine.CameraPreviewController
+import com.vmmnick.phonestream.feature.stream.components.CameraControlsPanel
+import com.vmmnick.phonestream.feature.stream.components.PhoneStatusPanel
+import com.vmmnick.phonestream.feature.stream.components.UpdateBanner
 import com.vmmnick.phonestream.feature.stream.components.CameraPreview
 import com.vmmnick.phonestream.feature.stream.components.ConnectionInfo
 import com.vmmnick.phonestream.feature.stream.components.SettingsPanel
@@ -49,13 +53,14 @@ import com.vmmnick.phonestream.feature.stream.components.SettingsPanel
 @Composable
 fun StreamRoute(viewModel: StreamViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    StreamScreen(state, viewModel.previewController, viewModel::onAction)
+    StreamScreen(state, viewModel.previewController, viewModel.cameraControls, viewModel::onAction)
 }
 
 @Composable
 fun StreamScreen(
     state: StreamUiState,
     previewController: CameraPreviewController,
+    cameraControls: CameraControls,
     onAction: (StreamAction) -> Unit,
 ) {
     val context = LocalContext.current
@@ -96,7 +101,7 @@ fun StreamScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 if (hasCamera) {
-                    CameraPreview(previewController)
+                    CameraPreview(previewController, cameraControls)
                 } else {
                     Button(onClick = requestPermissions) { Text(stringResource(R.string.permission_grant)) }
                 }
@@ -107,6 +112,7 @@ fun StreamScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(stringResource(R.string.app_title), style = MaterialTheme.typography.titleLarge)
+                state.update?.let { UpdateBanner(it) }
                 StartStopButton(
                     active = state.isActive,
                     enabled = hasCamera,
@@ -116,8 +122,13 @@ fun StreamScreen(
                     Text(stringResource(it.reason.messageRes()), color = MaterialTheme.colorScheme.error)
                 }
                 HorizontalDivider()
+                PhoneStatusPanel(state.status, state.device)
+                HorizontalDivider()
                 ConnectionInfo(state.endpoints)
                 HorizontalDivider()
+                if (hasCamera) {
+                    CameraControlsPanel(cameraControls)
+                }
                 SettingsPanel(state.settings, onChange = { onAction(StreamAction.ChangeSettings(it)) })
             }
         }

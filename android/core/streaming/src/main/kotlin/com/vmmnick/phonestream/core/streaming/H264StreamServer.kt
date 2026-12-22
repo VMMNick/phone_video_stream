@@ -11,11 +11,15 @@ class H264StreamServer(
     port: Int,
     onClientConnected: () -> Unit,
     onClientCountChanged: (Int) -> Unit,
+    /** PIN viewers must know (see [PinAuth]), or null for an open stream. */
+    pin: String? = null,
 ) {
     private val muxer = TsMuxer()
-    private val server = TcpStreamServer(port, onClientConnected, onClientCountChanged)
+    private val server = TcpStreamServer(port, onClientConnected, onClientCountChanged, pin)
 
     val clientCount: Int get() = server.clientCount
+
+    fun stats(): LinkStats = server.stats()
 
     fun start() = server.start()
 
